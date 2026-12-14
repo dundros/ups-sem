@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("LodeClient")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+ed7e5b73ad83fd406fc6d2ec78177bdf0d4e82b6")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+28c509c2d91c58253b0ab0873aeda5303e015833")]
 [assembly: System.Reflection.AssemblyProductAttribute("LodeClient")]
 [assembly: System.Reflection.AssemblyTitleAttribute("LodeClient")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

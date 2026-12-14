@@ -19,6 +19,7 @@ public sealed class GameController
     private readonly ServerConnection _conn = new();
     private readonly Action<Action> _post;
     private readonly Random _rnd = new();
+    private bool _createPending;
 
     /// <summary>Vyvoláno vždy na UI vlákně při jakékoliv změně stavu.</summary>
     public event Action? Changed;
@@ -67,6 +68,7 @@ public sealed class GameController
 
     private void ResetRoom()
     {
+        _createPending = false;
         RoomId = 0;
         Opp = null;
         OppConnected = true;
@@ -148,6 +150,19 @@ public sealed class GameController
         if (Screen != Screen.Lobby)
             return;
         Send("JOIN", id);
+    }
+
+    /// <summary>
+    /// "Založení" místnosti: protokol má pevný počet slotů, takže klient vezme čerstvý seznam
+    /// a vstoupí do první volné (prázdné) místnosti. Pokračuje se v obsluze zprávy ROOMS.
+    /// </summary>
+    public void CreateRoom()
+    {
+        if (Screen != Screen.Lobby)
+            return;
+        _createPending = true;
+        if (!Send("LIST"))
+            _createPending = false;
     }
 
     public void Leave()
@@ -309,6 +324,15 @@ public sealed class GameController
                     string[] p = m.Args[i].Split(':');
                     if (p.Length == 3 && Num(p[0], out int id) && Num(p[1], out int pl) && p[2].Length == 1)
                         Rooms.Add(new RoomInfo(id, pl, p[2][0]));
+                }
+                if (_createPending)
+                {
+                    _createPending = false;
+                    RoomInfo? free = Rooms.FirstOrDefault(r => r.Players == 0 && r.Phase == 'W');
+                    if (free != null)
+                        Send("JOIN", free.Id);
+                    else
+                        Status = "Nelze vytvořit místnost, všechny jsou obsazené. Zkus to později.";
                 }
                 break;
 

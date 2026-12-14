@@ -1,8 +1,8 @@
 {
   "version": 2,
-  "dgSpecHash": "LZSDDsLpIF4=",
+  "dgSpecHash": "3PsMrs9Qpsc=",
   "success": true,
-  "projectFilePath": "C:\\Users\\boric\\Desktop\\ŠKOLA\\VŠ\\TŘEŤÁK\\ZS\\UPS\\ups-sem\\client\\LodeClient.csproj",
+  "projectFilePath": "C:\\Users\\boric\\Desktop\\ŠKOLA\\TRETAK\\ZS\\UPS\\ups-sem\\client\\LodeClient.csproj",
   "expectedPackageFiles": [
     "C:\\Users\\boric\\.nuget\\packages\\avalonia\\11.2.3\\avalonia.11.2.3.nupkg.sha512",
     "C:\\Users\\boric\\.nuget\\packages\\avalonia.angle.windows.natives\\2.1.22045.20230930\\avalonia.angle.windows.natives.2.1.22045.20230930.nupkg.sha512",

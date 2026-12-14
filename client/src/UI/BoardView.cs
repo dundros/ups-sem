@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -6,27 +7,33 @@ using Avalonia.Media;
 namespace Lode.UI;
 
 /// <summary>
-/// Vlastní ovládací prvek: mřížka 10x10. Znaky: '.' voda, 'S' loď, 'X' zásah, '#' potopená, 'o' minutí.
-/// Kliknutí na políčko vyvolá událost CellClicked(x, y).
+/// Vlastní ovládací prvek: mřížka 10x10 s popisky (A-J, 1-10). Znaky: '.' voda, 'S' loď, 'X' zásah,
+/// '#' potopená, 'o' minutí. Kliknutí na políčko vyvolá událost CellClicked(x, y).
 /// </summary>
 public sealed class BoardView : Control
 {
     private const int N = 10;
-    private static readonly IBrush Water = new SolidColorBrush(Color.Parse("#D6ECFF"));
+    private const double Label = 24;            // šířka pruhu s popisky
+    private const double CellPx = 34;
+
+    private static readonly IBrush Water = new SolidColorBrush(Color.Parse("#DCEBFA"));
     private static readonly IBrush Ship = new SolidColorBrush(Color.Parse("#4A5568"));
     private static readonly IBrush Hit = new SolidColorBrush(Color.Parse("#E53E3E"));
-    private static readonly IBrush Sunk = new SolidColorBrush(Color.Parse("#7B1E1E"));
+    private static readonly IBrush Sunk = new SolidColorBrush(Color.Parse("#822727"));
     private static readonly IBrush Miss = new SolidColorBrush(Color.Parse("#718096"));
-    private static readonly IBrush Dimmed = new SolidColorBrush(Color.Parse("#80FFFFFF"));
-    private static readonly IPen GridPen = new Pen(new SolidColorBrush(Color.Parse("#7FA8D1")), 1);
+    private static readonly IBrush Hover = new SolidColorBrush(Color.Parse("#552B6CB0"));
+    private static readonly IBrush Dimmed = new SolidColorBrush(Color.Parse("#99FFFFFF"));
+    private static readonly IBrush LabelBrush = new SolidColorBrush(Color.Parse("#4A5568"));
+    private static readonly IPen GridPen = new Pen(new SolidColorBrush(Color.Parse("#9CC0E6")), 1);
+    private static readonly IPen CrossPen = new Pen(Brushes.White, 2.5, lineCap: PenLineCap.Round);
 
     private char[] _cells = new string('.', N * N).ToCharArray();
     private bool _active = true;
+    private int _hx = -1, _hy = -1;
 
     public BoardView()
     {
-        Width = 330;
-        Height = 330;
+        Width = Height = Label + N * CellPx;
     }
 
     public event Action<int, int>? CellClicked;
@@ -53,25 +60,51 @@ public sealed class BoardView : Control
         }
     }
 
+    private double CellSize => (Math.Min(Bounds.Width, Bounds.Height) - Label) / N;
+
+    private static void DrawLabel(DrawingContext ctx, string text, double cx, double cy)
+    {
+        var ft = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                                   Typeface.Default, 12, LabelBrush);
+        ctx.DrawText(ft, new Point(cx - ft.Width / 2, cy - ft.Height / 2));
+    }
+
     public override void Render(DrawingContext context)
     {
         base.Render(context);
-        double cs = Math.Min(Bounds.Width, Bounds.Height) / N;
-        context.DrawRectangle(Water, null, new Rect(0, 0, cs * N, cs * N));
+        double cs = CellSize;
+        if (cs <= 0)
+            return;
+
+        for (int i = 0; i < N; i++)
+        {
+            DrawLabel(context, ((char)('A' + i)).ToString(), Label + i * cs + cs / 2, Label / 2);
+            DrawLabel(context, (i + 1).ToString(), Label / 2, Label + i * cs + cs / 2);
+        }
+
+        context.DrawRectangle(Water, null, new Rect(Label, Label, cs * N, cs * N), 6, 6);
 
         for (int y = 0; y < N; y++)
         {
             for (int x = 0; x < N; x++)
             {
                 char c = _cells[y * N + x];
-                var r = new Rect(x * cs + 1, y * cs + 1, cs - 2, cs - 2);
+                double px = Label + x * cs, py = Label + y * cs;
+                var r = new Rect(px + 2, py + 2, cs - 4, cs - 4);
                 switch (c)
                 {
-                    case 'S': context.DrawRectangle(Ship, null, r); break;
-                    case 'X': context.DrawRectangle(Hit, null, r); break;
-                    case '#': context.DrawRectangle(Sunk, null, r); break;
+                    case 'S':
+                        context.DrawRectangle(Ship, null, r, 4, 4);
+                        break;
+                    case 'X':
+                    case '#':
+                        context.DrawRectangle(c == 'X' ? Hit : Sunk, null, r, 4, 4);
+                        double m = cs * 0.3;
+                        context.DrawLine(CrossPen, new Point(px + m, py + m), new Point(px + cs - m, py + cs - m));
+                        context.DrawLine(CrossPen, new Point(px + cs - m, py + m), new Point(px + m, py + cs - m));
+                        break;
                     case 'o':
-                        context.DrawEllipse(Miss, null, new Point(x * cs + cs / 2, y * cs + cs / 2), cs / 6, cs / 6);
+                        context.DrawEllipse(Miss, null, new Point(px + cs / 2, py + cs / 2), cs / 8, cs / 8);
                         break;
                 }
             }
@@ -79,23 +112,52 @@ public sealed class BoardView : Control
 
         for (int i = 0; i <= N; i++)
         {
-            context.DrawLine(GridPen, new Point(i * cs, 0), new Point(i * cs, N * cs));
-            context.DrawLine(GridPen, new Point(0, i * cs), new Point(N * cs, i * cs));
+            context.DrawLine(GridPen, new Point(Label + i * cs, Label), new Point(Label + i * cs, Label + N * cs));
+            context.DrawLine(GridPen, new Point(Label, Label + i * cs), new Point(Label + N * cs, Label + i * cs));
         }
 
+        if (_active && _hx >= 0 && _hy >= 0)
+            context.DrawRectangle(Hover, null, new Rect(Label + _hx * cs + 1, Label + _hy * cs + 1, cs - 2, cs - 2), 3, 3);
+
         if (!_active)
-            context.DrawRectangle(Dimmed, null, new Rect(0, 0, cs * N, cs * N));
+            context.DrawRectangle(Dimmed, null, new Rect(Label, Label, cs * N, cs * N), 6, 6);
+    }
+
+    private bool CellAt(Point p, out int x, out int y)
+    {
+        double cs = CellSize;
+        x = y = -1;
+        if (cs <= 0 || p.X < Label || p.Y < Label)
+            return false;
+        x = (int)((p.X - Label) / cs);
+        y = (int)((p.Y - Label) / cs);
+        return x < N && y < N;
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        if (!CellAt(e.GetPosition(this), out int x, out int y))
+            x = y = -1;
+        if (x != _hx || y != _hy)
+        {
+            _hx = x;
+            _hy = y;
+            InvalidateVisual();
+        }
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        _hx = _hy = -1;
+        InvalidateVisual();
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        double cs = Math.Min(Bounds.Width, Bounds.Height) / N;
-        if (cs <= 0)
-            return;
-        Point p = e.GetPosition(this);
-        int x = (int)(p.X / cs), y = (int)(p.Y / cs);
-        if (p.X >= 0 && p.Y >= 0 && x >= 0 && x < N && y >= 0 && y < N)
+        if (CellAt(e.GetPosition(this), out int x, out int y))
             CellClicked?.Invoke(x, y);
     }
 }
