@@ -1,0 +1,7 @@
+C:\Users\boric\Desktop\ŠKOLA\VŠ\TŘEŤÁK\ZS\UPS\ups-sem\client\obj\Debug\net8.0\LodeClient.csproj.AssemblyReference.cache
+C:\Users\boric\Desktop\ŠKOLA\VŠ\TŘEŤÁK\ZS\UPS\ups-sem\client\obj\Debug\net8.0\Avalonia\Resources.Inputs.cache
+C:\Users\boric\Desktop\ŠKOLA\VŠ\TŘEŤÁK\ZS\UPS\ups-sem\client\obj\Debug\net8.0\LodeClient.GeneratedMSBuildEditorConfig.editorconfig
+C:\Users\boric\Desktop\ŠKOLA\VŠ\TŘEŤÁK\ZS\UPS\ups-sem\client\obj\Debug\net8.0\LodeClient.AssemblyInfoInputs.cache
+C:\Users\boric\Desktop\ŠKOLA\VŠ\TŘEŤÁK\ZS\UPS\ups-sem\client\obj\Debug\net8.0\LodeClient.AssemblyInfo.cs
+C:\Users\boric\Desktop\ŠKOLA\VŠ\TŘEŤÁK\ZS\UPS\ups-sem\client\obj\Debug\net8.0\LodeClient.csproj.CoreCompileInputs.cache
+C:\Users\boric\Desktop\ŠKOLA\VŠ\TŘEŤÁK\ZS\UPS\ups-sem\client\obj\Debug\net8.0\LodeClient.sourcelink.json

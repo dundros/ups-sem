@@ -467,8 +467,17 @@ public sealed class GameController
 
     private static string ShotText(Message m)
     {
-        string coord = $"{(char)('A' + (Num(Arg(m, 0), out int x) ? x : 0))}{(Num(Arg(m, 1), out int y) ? y + 1 : 0)}";
-        return coord + " - " + Arg(m, 2) switch { "MISS" => "voda", "HIT" => "zásah", "SUNK" => "potopena loď", _ => "?" };
+        int x = Num(Arg(m, 0), out int px) ? px : 0;
+        int y = Num(Arg(m, 1), out int py) ? py : 0;
+        string coord = ((char)('A' + x)).ToString() + (y + 1);
+        string what = Arg(m, 2) switch
+        {
+            "MISS" => "voda",
+            "HIT" => "zásah",
+            "SUNK" => "potopená loď",
+            _ => "?",
+        };
+        return coord + " - " + what;
     }
 
     /// <summary>Zapíše výsledek výstřelu (RESULT/SHOT: x y MISS|HIT|SUNK [sx sy d len]) na desku.</summary>
