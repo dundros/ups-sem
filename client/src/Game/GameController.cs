@@ -20,6 +20,7 @@ public sealed class GameController
     private readonly Action<Action> _post;
     private readonly Random _rnd = new();
     private bool _createPending;
+    private bool _detached;      // true po ručním odpojení: události ze starého spojení se ignorují
 
     /// <summary>Vyvoláno vždy na UI vlákně při jakékoliv změně stavu.</summary>
     public event Action? Changed;
@@ -53,6 +54,7 @@ public sealed class GameController
     public GameController(Action<Action> post)
     {
         _post = post;
+        ClientLog.Info("klient spuštěn, log: " + ClientLog.Path);
         _conn.StateChanged += (s, info) => _post(() => OnConnState(s, info));
         _conn.MessageReceived += m => _post(() => Handle(m));
     }
@@ -111,6 +113,8 @@ public sealed class GameController
         if (!Protocol.ValidNick(nick))
             return "Přezdívka: 1-16 znaků, jen písmena a číslice (bez diakritiky) a podtržítko.";
 
+        ClientLog.Info($"připojuji se k {host}:{port} jako {nick}");
+        _detached = false;
         Nick = nick;
         ResetRoom();
         Rooms.Clear();
@@ -124,6 +128,8 @@ public sealed class GameController
 
     public void Disconnect()
     {
+        ClientLog.Info("uživatel se odpojuje od serveru");
+        _detached = true;        // po BYE server spojení zavře; to nesmí vypadat jako výpadek
         _conn.Stop();
         ResetRoom();
         Screen = Screen.Connect;
@@ -135,6 +141,7 @@ public sealed class GameController
 
     public void Shutdown()
     {
+        ClientLog.Info("klient se ukončuje");
         _conn.Stop();
         Thread.Sleep(200);       // nechá odejít BYE
     }
@@ -255,6 +262,8 @@ public sealed class GameController
     private bool Send(string cmd, params object[] args)
     {
         bool ok = _conn.Send(cmd, args);
+        if (cmd != "PING")
+            ClientLog.Info((ok ? "-> " : "-> (neodesláno, spojení neaktivní) ") + cmd + (args.Length > 0 ? " " + string.Join(" ", args) : ""));
         if (!ok)
         {
             Status = "Server je nedostupný, akce nebyla odeslána.";
@@ -267,6 +276,12 @@ public sealed class GameController
 
     private void OnConnState(ConnState s, string info)
     {
+        if (_detached)
+            return;
+        if (s == ConnState.Reconnecting || s == ConnState.Lost)
+            ClientLog.Warn($"stav spojení {s}: {info}");
+        else
+            ClientLog.Info($"stav spojení {s}: {info}");
         ConnState = s;
         ConnInfo = info;
         if (s == ConnState.Lost)
@@ -283,12 +298,19 @@ public sealed class GameController
 
     private void Handle(Message m)
     {
+        if (_detached)
+            return;
+        if (m.Cmd != "PONG")
+            ClientLog.Info("<- " + m.Cmd + (m.Args.Length > 0 ? " " + string.Join(" ", m.Args) : ""));
+        if (m.Cmd == "ERR")
+            ClientLog.Warn("server hlásí chybu: " + string.Join(" ", m.Args));
         try
         {
             HandleCore(m);
         }
         catch (Exception ex)
         {
+            ClientLog.Error($"chyba při zpracování zprávy {m.Cmd}: {ex.Message}");
             Status = "Chybná zpráva od serveru: " + ex.Message;     // klient nesmí spadnout
         }
         Raise();
