@@ -431,8 +431,8 @@ public sealed class GameController
                 string why = reason switch
                 {
                     "FLEET" => won ? "potopil jsi všechny lodě soupeře" : "soupeř potopil všechny tvoje lodě",
-                    "FORFEIT" => "soupeř se vzdal / opustil hru",
-                    "TIMEOUT" => "soupeř byl příliš dlouho nedostupný",
+                    "FORFEIT" => won ? "soupeř se vzdal / opustil hru" : "vzdal ses / opustil jsi hru",
+                    "TIMEOUT" => won ? "soupeř byl příliš dlouho nedostupný" : "byl jsi příliš dlouho nedostupný",
                     _ => reason,
                 };
                 LastGameResult = (won ? "Vyhrál jsi: " : "Prohrál jsi: ") + why + ".";
