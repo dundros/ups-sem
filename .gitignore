@@ -1,0 +1,21 @@
+# Výstupy překladu (vznikají přes "make")
+client/build/
+client/bin/
+client/obj/
+server/build/
+server/lode-server
+
+# Logy
+*.log
+
+# Pomocné soubory LaTeXu (výsledné .pdf se do gitu dává)
+*.aux
+*.out
+*.toc
+*.lof
+*.lot
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.bbl
+*.blg
