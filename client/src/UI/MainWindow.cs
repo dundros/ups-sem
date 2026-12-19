@@ -77,6 +77,10 @@ public sealed class MainWindow : Window
 
         _ctl = new GameController(a => Dispatcher.UIThread.Post(a));
         _ctl.Changed += Refresh;
+        // počítadlo výpadku se překresluje každou sekundu (zprávy o stavu spojení chodí jen při pokusu o připojení)
+        var outageTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        outageTimer.Tick += (_, _) => { if (_ctl.ConnState == ConnState.Reconnecting) Refresh(); };
+        outageTimer.Start();
 
         _connectPanel = BuildConnectPanel();
         _lobbyPanel = BuildLobbyPanel();
@@ -310,7 +314,8 @@ public sealed class MainWindow : Window
         if (serverDown)
         {
             _banner.Background = Brushes.DarkRed;
-            _bannerText.Text = "Server je nedostupný. " + _ctl.ConnInfo;
+            int secs = _ctl.OutageSince is { } since ? (int)(DateTime.UtcNow - since).TotalSeconds : 0;
+            _bannerText.Text = $"Server je nedostupný. Spojení ztraceno, připojuji znovu ... ({secs} s)";
             _banner.IsVisible = true;
         }
         else if (oppDown)

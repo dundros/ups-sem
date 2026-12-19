@@ -29,6 +29,8 @@ public sealed class GameController
     public Screen Screen { get; private set; } = Screen.Connect;
     public ConnState ConnState { get; private set; } = ConnState.Idle;
     public string ConnInfo { get; private set; } = "";
+    /// <summary>Okamžik, kdy začal výpadek serveru (null = server je dostupný). Slouží k živému počítadlu v UI.</summary>
+    public DateTime? OutageSince { get; private set; }
     public string Nick { get; private set; } = "";
     public string Status { get; private set; } = "";
     public string? LastGameResult { get; private set; }
@@ -282,6 +284,10 @@ public sealed class GameController
             ClientLog.Warn($"stav spojení {s}: {info}");
         else
             ClientLog.Info($"stav spojení {s}: {info}");
+        if (s == ConnState.Reconnecting)
+            OutageSince ??= DateTime.UtcNow;
+        else
+            OutageSince = null;
         ConnState = s;
         ConnInfo = info;
         if (s == ConnState.Lost)
