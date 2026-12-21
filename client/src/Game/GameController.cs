@@ -194,7 +194,10 @@ public sealed class GameController
     public void Leave()
     {
         if (Screen == Screen.Room)
+        {
+            ClearNotice();
             Send("LEAVE");
+        }
     }
 
     public void ToggleDir()
@@ -467,9 +470,9 @@ public sealed class GameController
             }
 
             case "LEFT":
+                // hláška se nemaže: při opuštění rozehrané hry přijde GAMEOVER těsně před LEFT
                 ResetRoom();
                 Screen = Screen.Lobby;
-                ClearNotice();
                 Send("LIST");
                 break;
 
