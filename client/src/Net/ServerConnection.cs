@@ -77,7 +77,7 @@ public sealed class ServerConnection
     {
         bool everOnline = false;
         DateTime? outageSince = null;
-        SetState(ConnState.Connecting, $"Připojuji se k {host}:{port} ...");
+        SetState(ConnState.Connecting, Txt.Connecting(host, port));
 
         while (!ct.IsCancellationRequested)
         {
@@ -115,7 +115,7 @@ public sealed class ServerConnection
             }
             if (!everOnline)
             {
-                SetState(ConnState.Lost, res.Error ?? $"Nepodařilo se připojit k serveru {host}:{port}.");
+                SetState(ConnState.Lost, res.Error ?? Txt.ConnectFailed(host, port));
                 return;
             }
 
@@ -123,7 +123,7 @@ public sealed class ServerConnection
             double outageMs = (DateTime.UtcNow - outageSince.Value).TotalMilliseconds;
             if (outageMs > LongOutageMs)
             {
-                SetState(ConnState.Lost, "Server je dlouhodobě nedostupný, spojení bylo ukončeno.");
+                SetState(ConnState.Lost, Txt.LongOutage);
                 return;
             }
             SetState(ConnState.Reconnecting,
@@ -258,10 +258,10 @@ public sealed class ServerConnection
         string name = msg.Args.Length >= 2 ? msg.Args[1] : "?";
         return name switch
         {
-            "NICK_TAKEN"   => ("Přezdívka je už používána.", reconnecting),
-            "NICK_INVALID" => ("Server odmítl přezdívku jako neplatnou.", false),
-            "SERVER_FULL"  => ("Server je plný.", reconnecting),
-            _              => ($"Server odmítl přihlášení ({name}).", false),
+            "NICK_TAKEN"   => (Txt.LoginNickTaken, reconnecting),
+            "NICK_INVALID" => (Txt.LoginNickInvalid, false),
+            "SERVER_FULL"  => (Txt.LoginServerFull, reconnecting),
+            _              => (Txt.LoginRejected(name), false),
         };
     }
 }

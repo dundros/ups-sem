@@ -16,15 +16,15 @@ public sealed class BoardView : Control
     private const double Label = 24;            // šířka pruhu s popisky
     private const double CellPx = 34;
 
-    private static readonly IBrush Water = new SolidColorBrush(Color.Parse("#DCEBFA"));
-    private static readonly IBrush Ship = new SolidColorBrush(Color.Parse("#4A5568"));
-    private static readonly IBrush Hit = new SolidColorBrush(Color.Parse("#E53E3E"));
-    private static readonly IBrush Sunk = new SolidColorBrush(Color.Parse("#822727"));
-    private static readonly IBrush Miss = new SolidColorBrush(Color.Parse("#718096"));
-    private static readonly IBrush Hover = new SolidColorBrush(Color.Parse("#552B6CB0"));
+    private static readonly IBrush Water = new SolidColorBrush(Color.Parse("#E0F5FA"));
+    private static readonly IBrush Ship = new SolidColorBrush(Color.Parse("#545D69"));
+    private static readonly IBrush Hit = new SolidColorBrush(Color.Parse("#C62828"));
+    private static readonly IBrush Sunk = new SolidColorBrush(Color.Parse("#7A1818"));
+    private static readonly IBrush Miss = new SolidColorBrush(Color.Parse("#6C747E"));
+    private static readonly IBrush Hover = new SolidColorBrush(Color.Parse("#5500ACD8"));
     private static readonly IBrush Dimmed = new SolidColorBrush(Color.Parse("#99FFFFFF"));
-    private static readonly IBrush LabelBrush = new SolidColorBrush(Color.Parse("#4A5568"));
-    private static readonly IPen GridPen = new Pen(new SolidColorBrush(Color.Parse("#9CC0E6")), 1);
+    private static readonly IBrush LabelBrush = new SolidColorBrush(Color.Parse("#545D69"));
+    private static readonly IPen GridPen = new Pen(new SolidColorBrush(Color.Parse("#B7DCE8")), 1);
     private static readonly IPen CrossPen = new Pen(Brushes.White, 2.5, lineCap: PenLineCap.Round);
 
     private char[] _cells = new string('.', N * N).ToCharArray();
@@ -65,7 +65,7 @@ public sealed class BoardView : Control
     private static void DrawLabel(DrawingContext ctx, string text, double cx, double cy)
     {
         var ft = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                                   Typeface.Default, 12, LabelBrush);
+                                   new Typeface(Ui.Font), 12, LabelBrush);
         ctx.DrawText(ft, new Point(cx - ft.Width / 2, cy - ft.Height / 2));
     }
 

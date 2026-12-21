@@ -5,6 +5,13 @@ namespace Lode.Game;
 public enum Screen { Connect, Lobby, Room }
 public enum RoomPhase { Waiting, Placing, Playing }
 public sealed record RoomInfo(int Id, int Players, char Phase);
+public enum NoticeKind { Info, Success, Warning, Error }
+
+/// <summary>Jediné místo pro hlášky uživateli: chyby, výsledky akcí a události ve hře.</summary>
+public sealed record Notice(NoticeKind Kind, string Text, string? Title = null);
+
+public enum ConnectField { Host, Port, Nick }
+public sealed record ConnectError(ConnectField Field, string Text);
 
 /// <summary>
 /// Stav klienta a logika hry (bez závislosti na GUI). Zprávy ze sítě se přepošlou na UI vlákno
@@ -32,8 +39,8 @@ public sealed class GameController
     /// <summary>Okamžik, kdy začal výpadek serveru (null = server je dostupný). Slouží k živému počítadlu v UI.</summary>
     public DateTime? OutageSince { get; private set; }
     public string Nick { get; private set; } = "";
-    public string Status { get; private set; } = "";
-    public string? LastGameResult { get; private set; }
+    /// <summary>Aktuální hláška pro uživatele (null = žádná). Zobrazuje se vždy na stejném místě v okně.</summary>
+    public Notice? CurrentNotice { get; private set; }
     public List<RoomInfo> Rooms { get; } = new();
 
     // --- stav místnosti / hry ---
@@ -70,6 +77,17 @@ public sealed class GameController
 
     private void Raise() => Changed?.Invoke();
 
+    private void Say(NoticeKind kind, string text, string? title = null) => CurrentNotice = new Notice(kind, text, title);
+
+    private void ClearNotice() => CurrentNotice = null;
+
+    /// <summary>Uživatel hlášku zavřel.</summary>
+    public void DismissNotice()
+    {
+        CurrentNotice = null;
+        Raise();
+    }
+
     private void ResetRoom()
     {
         _createPending = false;
@@ -103,26 +121,25 @@ public sealed class GameController
 
     // ------------------------------------------------------------------ akce uživatele
 
-    /// <summary>Validuje vstupy a zahájí připojení. Vrací text chyby, nebo null.</summary>
-    public string? Connect(string host, string portText, string nick)
+    /// <summary>Validuje vstupy a zahájí připojení. Vrací chybu s polem, kterého se týká, nebo null.</summary>
+    public ConnectError? Connect(string host, string portText, string nick)
     {
         host = host.Trim();
         nick = nick.Trim();
         if (host.Length == 0)
-            return "Zadej adresu serveru (IP nebo hostname).";
+            return new ConnectError(ConnectField.Host, Txt.HostEmpty);
         if (!int.TryParse(portText.Trim(), out int port) || port < 1 || port > 65535)
-            return "Port musí být číslo 1-65535.";
+            return new ConnectError(ConnectField.Port, Txt.PortInvalid);
         if (!Protocol.ValidNick(nick))
-            return "Přezdívka: 1-16 znaků, jen písmena a číslice (bez diakritiky) a podtržítko.";
+            return new ConnectError(ConnectField.Nick, Txt.NickInvalid);
 
         ClientLog.Info($"připojuji se k {host}:{port} jako {nick}");
         _detached = false;
         Nick = nick;
         ResetRoom();
         Rooms.Clear();
-        LastGameResult = null;
+        ClearNotice();
         Screen = Screen.Connect;
-        Status = "";
         _conn.Start(host, port, nick);
         Raise();
         return null;
@@ -137,7 +154,7 @@ public sealed class GameController
         Screen = Screen.Connect;
         ConnState = ConnState.Idle;
         ConnInfo = "";
-        Status = "Odpojeno.";
+        Say(NoticeKind.Info, Txt.Disconnected);
         Raise();
     }
 
@@ -193,7 +210,7 @@ public sealed class GameController
         int len = NextShipLen;
         if (len == 0)
         {
-            Status = "Flotila je kompletní, potvrď ji tlačítkem Hotovo.";
+            Say(NoticeKind.Info, Txt.FleetCompleteUseDone);
         }
         else
         {
@@ -201,11 +218,11 @@ public sealed class GameController
             if (Fleet.CanAdd(Draft, s))
             {
                 Draft.Add(s);
-                Status = "";
+                ClearNotice();
             }
             else
             {
-                Status = "Sem loď nejde (mimo desku, překryv nebo dotyk jiné lodi).";
+                Say(NoticeKind.Warning, Txt.ShipInvalid);
             }
         }
         Raise();
@@ -216,7 +233,7 @@ public sealed class GameController
         if (Phase == RoomPhase.Placing && !Placed && Draft.Count > 0)
         {
             Draft.RemoveAt(Draft.Count - 1);
-            Status = "";
+            ClearNotice();
             Raise();
         }
     }
@@ -227,7 +244,7 @@ public sealed class GameController
             return;
         Draft.Clear();
         Draft.AddRange(Fleet.RandomFleet(_rnd));
-        Status = "";
+        ClearNotice();
         Raise();
     }
 
@@ -237,7 +254,7 @@ public sealed class GameController
             return;
         if (Draft.Count != Fleet.Lengths.Length)
         {
-            Status = "Nejdřív rozmísti všech 10 lodí.";
+            Say(NoticeKind.Warning, Txt.FleetIncomplete);
             Raise();
             return;
         }
@@ -252,7 +269,7 @@ public sealed class GameController
             return;
         if (Enemy[y * N + x] != '.')
         {
-            Status = "Na toto políčko už jsi střílel.";
+            Say(NoticeKind.Warning, Txt.AlreadyShot);
             Raise();
             return;
         }
@@ -268,7 +285,7 @@ public sealed class GameController
             ClientLog.Info((ok ? "-> " : "-> (neodesláno, spojení neaktivní) ") + cmd + (args.Length > 0 ? " " + string.Join(" ", args) : ""));
         if (!ok)
         {
-            Status = "Server je nedostupný, akce nebyla odeslána.";
+            Say(NoticeKind.Error, Txt.ServerUnavailable);
             Raise();
         }
         return ok;
@@ -290,11 +307,19 @@ public sealed class GameController
             OutageSince = null;
         ConnState = s;
         ConnInfo = info;
-        if (s == ConnState.Lost)
+        if (s == ConnState.Connecting)
+        {
+            Say(NoticeKind.Info, info);
+        }
+        else if (s == ConnState.Online)
+        {
+            ClearNotice();
+        }
+        else if (s == ConnState.Lost)
         {
             ResetRoom();
             Screen = Screen.Connect;
-            Status = info;
+            Say(NoticeKind.Error, info);
         }
         Raise();
     }
@@ -317,7 +342,7 @@ public sealed class GameController
         catch (Exception ex)
         {
             ClientLog.Error($"chyba při zpracování zprávy {m.Cmd}: {ex.Message}");
-            Status = "Chybná zpráva od serveru: " + ex.Message;     // klient nesmí spadnout
+            Say(NoticeKind.Error, Txt.BadServerMessage(ex.Message));     // klient nesmí spadnout
         }
         Raise();
     }
@@ -331,7 +356,7 @@ public sealed class GameController
                 if (Arg(m, 1) == "RESUME")
                 {
                     Screen = Screen.Room;                   // stav dorazí v SNAP + SYNC_*
-                    Status = "Spojení obnoveno.";
+                    Say(NoticeKind.Success, Txt.ConnectionRestored);
                 }
                 else
                 {
@@ -339,8 +364,9 @@ public sealed class GameController
                     ResetRoom();
                     Screen = Screen.Lobby;
                     if (wasInRoom)
-                        LastGameResult = "Byl jsi odebrán ze hry kvůli dlouhému výpadku.";
-                    Status = "";
+                        Say(NoticeKind.Error, Txt.RemovedFromGame, Txt.GameLost);
+                    else
+                        ClearNotice();
                     Send("LIST");
                 }
                 break;
@@ -360,7 +386,7 @@ public sealed class GameController
                     if (free != null)
                         Send("JOIN", free.Id);
                     else
-                        Status = "Nelze vytvořit místnost, všechny jsou obsazené. Zkus to později.";
+                        Say(NoticeKind.Warning, Txt.CannotCreateRoom);
                 }
                 break;
 
@@ -370,8 +396,7 @@ public sealed class GameController
                 RoomId = Num(Arg(m, 0), out int rid) ? rid : 0;
                 Opp = Arg(m, 1) == "-" ? null : Arg(m, 1);
                 Phase = Opp == null ? RoomPhase.Waiting : RoomPhase.Placing;
-                Status = Opp == null ? "Čekám na soupeře ..." : "Rozmísti své lodě.";
-                LastGameResult = null;
+                ClearNotice();
                 break;
 
             case "OPP_JOINED":
@@ -379,7 +404,7 @@ public sealed class GameController
                 OppConnected = true;
                 OppReady = false;
                 Phase = RoomPhase.Placing;
-                Status = "Soupeř " + Opp + " vstoupil, rozmísti své lodě.";
+                Say(NoticeKind.Info, Txt.OppJoined(Opp));
                 break;
 
             case "OPP_LEFT":
@@ -389,7 +414,7 @@ public sealed class GameController
                 Placed = false;
                 _own = NewBoard();
                 Phase = RoomPhase.Waiting;
-                Status = "Soupeř odešel z místnosti, čekám na dalšího.";
+                Say(NoticeKind.Info, Txt.OppLeftRoom);
                 break;
 
             case "OPP_READY":
@@ -402,7 +427,7 @@ public sealed class GameController
                 foreach (ShipPlacement s in Draft)
                     foreach (var (x, y) in s.Cells())
                         _own[y * N + x] = 'S';
-                Status = "Flotila rozmístěna, čekám na soupeře.";
+                ClearNotice();
                 break;
 
             case "START":
@@ -410,41 +435,33 @@ public sealed class GameController
                 TurnNick = Arg(m, 0);
                 PendingFire = false;
                 Enemy = NewBoard();
-                Status = MyTurn ? "Hra začala, jsi na tahu!" : "Hra začala, soupeř je na tahu.";
+                Say(NoticeKind.Info, Txt.GameStarted);
                 break;
 
             case "TURN":
                 TurnNick = Arg(m, 0);
                 PendingFire = false;
-                Status = MyTurn ? "Jsi na tahu." : "Na tahu je soupeř.";
                 break;
 
             case "RESULT":
                 ApplyShot(Enemy, m);
                 PendingFire = false;
-                Status = "Výsledek výstřelu: " + ShotText(m);
+                Say(NoticeKind.Info, Txt.MyShot(ShotText(m)));
                 break;
 
             case "SHOT":
                 ApplyShot(_own, m);
-                Status = "Soupeř střílel: " + ShotText(m);
+                Say(NoticeKind.Info, Txt.OppShot(ShotText(m)));
                 break;
 
             case "GAMEOVER":
             {
                 string winner = Arg(m, 0), reason = Arg(m, 1);
                 bool won = winner == Nick;
-                string why = reason switch
-                {
-                    "FLEET" => won ? "potopil jsi všechny lodě soupeře" : "soupeř potopil všechny tvoje lodě",
-                    "FORFEIT" => won ? "soupeř se vzdal / opustil hru" : "vzdal ses / opustil jsi hru",
-                    "TIMEOUT" => won ? "soupeř byl příliš dlouho nedostupný" : "byl jsi příliš dlouho nedostupný",
-                    _ => reason,
-                };
-                LastGameResult = (won ? "Vyhrál jsi: " : "Prohrál jsi: ") + why + ".";
+                Say(won ? NoticeKind.Success : NoticeKind.Error, Txt.GameOverReason(reason, won),
+                    won ? Txt.GameWon : Txt.GameLost);
                 ResetRoom();
                 Screen = Screen.Lobby;
-                Status = "";
                 Send("LIST");
                 break;
             }
@@ -452,18 +469,17 @@ public sealed class GameController
             case "LEFT":
                 ResetRoom();
                 Screen = Screen.Lobby;
-                Status = "";
+                ClearNotice();
                 Send("LIST");
                 break;
 
             case "OPP_DISCONNECTED":
                 OppConnected = false;
-                Status = "Soupeř je nedostupný, hra je pozastavena.";
                 break;
 
             case "OPP_RECONNECTED":
                 OppConnected = true;
-                Status = "Soupeř se vrátil do hry.";
+                Say(NoticeKind.Success, Txt.OppReturned);
                 break;
 
             case "SNAP":
@@ -490,12 +506,12 @@ public sealed class GameController
                 break;
 
             case "SYNC_END":
-                Status = MyTurn ? "Stav hry obnoven, jsi na tahu." : "Stav hry obnoven.";
+                Say(NoticeKind.Info, Txt.GameRestored);
                 break;
 
             case "ERR":
                 PendingFire = false;
-                Status = "Server: " + Arg(m, 1);
+                Say(Arg(m, 1) == "PAUSED" ? NoticeKind.Warning : NoticeKind.Error, Txt.ServerError(Arg(m, 1)));
                 if (Arg(m, 1) == "ROOM_FULL")
                     Send("LIST");
                 break;
@@ -524,9 +540,9 @@ public sealed class GameController
         string coord = ((char)('A' + x)).ToString() + (y + 1);
         string what = Arg(m, 2) switch
         {
-            "MISS" => "voda",
-            "HIT" => "zásah",
-            "SUNK" => "potopená loď",
+            "MISS" => Txt.ShotMiss,
+            "HIT" => Txt.ShotHit,
+            "SUNK" => Txt.ShotSunk,
             _ => "?",
         };
         return coord + " - " + what;
