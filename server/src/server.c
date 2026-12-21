@@ -379,6 +379,11 @@ static int parse_ship(const char *t, Ship *s)
     int n = 0;
     if (strlen(t) >= sizeof tmp)
         return -1;
+    int colons = 0;
+    for (const char *q = t; *q; q++)
+        colons += (*q == ':');
+    if (colons != 3)                       /* přesně 4 položky x:y:smer:delka */
+        return -1;
     snprintf(tmp, sizeof tmp, "%s", t);
     char *p = tmp;
     while (n < 4) {
