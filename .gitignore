@@ -19,3 +19,7 @@ server/lode-server
 *.synctex.gz
 *.bbl
 *.blg
+
+# docs: verzovat jen finální PDF
+docs/*
+!docs/dokumentace.pdf

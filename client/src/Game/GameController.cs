@@ -244,6 +244,7 @@ public sealed class GameController
         }
     }
 
+    // jen naplní rozpracovanou flotilu, na server jde až PLACE po tlačítku Hotovo
     public void RandomPlace()
     {
         if (Phase != RoomPhase.Placing || Placed)
@@ -267,6 +268,7 @@ public sealed class GameController
         Send("PLACE", string.Join(" ", Draft.Select(s => s.Encode())));
     }
 
+    // tady kontroluju jen kvůli UI, o výstřelu stejně rozhoduje server
     public void Fire(int x, int y)
     {
         if (!CanFire)
@@ -299,6 +301,7 @@ public sealed class GameController
 
     // ------------------------------------------------------------------ události ze sítě
 
+    // spojení hlásí stav z vlákna na pozadí, sem se to dostane až přes post()
     private void OnConnState(ConnState s, string info)
     {
         if (_detached)
@@ -341,6 +344,7 @@ public sealed class GameController
             ClientLog.Info("<- " + m.Cmd + (m.Args.Length > 0 ? " " + string.Join(" ", m.Args) : ""));
         if (m.Cmd == "ERR")
             ClientLog.Warn("server hlásí chybu: " + string.Join(" ", m.Args));
+        // jedna divná zpráva nesmí shodit celý klient
         try
         {
             HandleCore(m);

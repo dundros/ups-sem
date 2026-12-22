@@ -154,6 +154,7 @@ public sealed class BoardView : Control
         InvalidateVisual();
     }
 
+    // klik jen přepočítám na políčko, co se s ním stane, řeší controller
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);

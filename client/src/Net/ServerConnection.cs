@@ -126,6 +126,7 @@ public sealed class ServerConnection
 
             if (ct.IsCancellationRequested)
                 break;
+            // chyba, se kterou nemá smysl zkoušet dál (špatná přezdívka, smetí od serveru)
             if (res.Error != null && !res.Retryable)
             {
                 SetState(ConnState.Lost, res.Error);
@@ -137,6 +138,7 @@ public sealed class ServerConnection
                 return;
             }
 
+            // od prvního výpadku se počítá minuta do vzdání
             outageSince ??= DateTime.UtcNow;
             double outageMs = (DateTime.UtcNow - outageSince.Value).TotalMilliseconds;
             if (outageMs > LongOutageMs)
@@ -214,6 +216,7 @@ public sealed class ServerConnection
             bool lastWasErr = false;          // poslední zpráva byla ERR: zavření spojení pak znamená vyhození
             while (!stop)
             {
+                // čtu po blocích a řádky skládám sám, TCP hranice zpráv nezachovává
                 int n = await stream.ReadAsync(buf, 0, buf.Length, st);
                 if (n == 0)
                 {
@@ -245,10 +248,11 @@ public sealed class ServerConnection
                     string text = Encoding.ASCII.GetString(line, 0, len);
                     len = 0;
                     Message? msg = Protocol.Parse(text);
-                    if (msg == null)
+                    if (msg == null || !Protocol.ValidServerMessage(msg))
                     {
-                        ClientLog.Warn($"nevalidní řádek od serveru, počítadlo {invalid + 1}/3");
-                        if (++invalid >= 3)
+                        ClientLog.Warn($"nevalidní zpráva od serveru, počítadlo {invalid + 1}/3: {text}");
+                        // před přihlášením (HELLO_OK) odpojíme hned: nejde o server hry Lodě
+                        if (!s.GotHello || ++invalid >= 3)
                         {
                             protocolError = Txt.ServerGarbage;
                             stop = true;

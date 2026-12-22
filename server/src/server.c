@@ -85,6 +85,7 @@ static volatile sig_atomic_t running = 1;
 
 /* ---------- pomocné funkce ---------- */
 
+/* monotonic, aby to neovlivnila změna systémového času */
 static long now_sec(void)
 {
     struct timespec ts;
@@ -124,6 +125,7 @@ static void free_client(Client *c)
 
 /* ---------- odesílání ---------- */
 
+/* pošle, co se dá; zbytek zůstane ve frontě a dopošle se přes POLLOUT */
 static void flush_client(Client *c)
 {
     while (c->fd >= 0 && c->outlen > 0) {
@@ -164,6 +166,7 @@ static void sendf(Client *c, const char *fmt, ...)
     if (cfg.verbose)
         LOGI("-> %s: %.*s", client_name(c), n - 1, line);
 
+    /* klient nečte a fronta roste, radši ho odpojit než si nechat sežrat paměť */
     if (c->outlen + (size_t)n > OUT_CAP) {
         LOGW("%s: přetekla odchozí fronta, odpojuji", client_name(c));
         c->kill = 1;
@@ -211,6 +214,7 @@ static void gameover(Room *r, Client *winner, const char *reason)
     char wn[MAX_NICK + 1];
     snprintf(wn, sizeof wn, "%s", winner->nick);
     LOGI("místnost %d: konec hry, vítěz %s (%s)", r->id, wn, reason);
+    /* room_reset smaže p[], proto si oba hráče uložím předem */
     Client *pl[2] = { r->p[0], r->p[1] };
     room_reset(r);
     for (int i = 0; i < 2; i++) {
@@ -252,6 +256,7 @@ static void leave_room(Client *c, int timeout)
     }
 }
 
+/* hra začne, až mají flotilu oba a oba jsou připojení */
 static void try_start(Room *r)
 {
     if (r->phase != R_PLACING || !r->p[0] || !r->p[1])
@@ -267,6 +272,7 @@ static void try_start(Room *r)
     sendf(r->p[1], "START %s", r->p[0]->nick);
 }
 
+/* stav pro vracejícího se hráče: SNAP a obě desky (soupeřova jen s tím, co o ní hráč ví) */
 static void send_snapshot(Client *c, Room *r)
 {
     static const char *ph[] = { "WAITING", "PLACING", "PLAYING" };
@@ -373,6 +379,7 @@ static void adopt(Client *c, Client *o)
 
 /* ---------- obsluha příkazů ---------- */
 
+/* "x:y:H|V:len" na Ship; 0 = tvar sedí, pravidla flotily řeší až board_place */
 static int parse_ship(const char *t, Ship *s)
 {
     char tmp[16], *f[4];
@@ -527,6 +534,7 @@ static int h_place(Client *c, int n, char **tok)
     return 1;
 }
 
+/* po zásahu střílí dál, po minutí se tah přehodí; poslední potopená loď ukončí hru */
 static int h_fire(Client *c, int n, char **tok)
 {
     int x, y;
@@ -617,6 +625,7 @@ static void process_line(Client *c, char *line)
 
 /* ---------- síť ---------- */
 
+/* řádky skládám po bajtech, takže nevadí, když přijdou rozdělené do víc segmentů */
 static void on_readable(Client *c)
 {
     char buf[2048];
@@ -669,6 +678,7 @@ static void on_accept(void)
         int one = 1;
         setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
 
+        /* volný slot v poli; když žádný není, pošlu SERVER_FULL rovnou a zavřu */
         Client *c = NULL;
         for (int i = 0; i < ncl; i++)
             if (clients[i].state == C_FREE) { c = &clients[i]; break; }
@@ -691,6 +701,7 @@ static void on_accept(void)
     }
 }
 
+/* časovače (HELLO, idle, konec grace), volá se po každém poll() */
 static void tick(void)
 {
     long now = now_sec();
@@ -781,6 +792,7 @@ void server_run(void)
         return;
     }
 
+    /* pfd se skládá znovu každé kolo, map[k] = index klienta pro pfd[k] */
     while (running) {
         int np = 0;
         pfd[np].fd = lfd;
@@ -794,6 +806,7 @@ void server_run(void)
             pfd[np].events = POLLIN | (c->outlen > 0 ? POLLOUT : 0);
             map[np++] = i;
         }
+        /* timeout 1 s kvůli tick() a vypnutí signálem */
         int rc = poll(pfd, (nfds_t)np, 1000);
         if (rc < 0 && errno != EINTR) {
             LOGE("poll: %s", strerror(errno));
