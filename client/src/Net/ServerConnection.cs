@@ -27,6 +27,8 @@ public sealed class ServerConnection
     private readonly object _lock = new();
     private Channel<byte[]>? _outbox;
     private CancellationTokenSource? _cts;
+    private CancellationTokenSource? _sessionCts;   // aktuální relace (pro Abort)
+    private volatile string? _abortReason;
 
     private sealed class Session
     {
@@ -41,6 +43,7 @@ public sealed class ServerConnection
     public void Start(string host, int port, string nick)
     {
         Stop();
+        _abortReason = null;
         var cts = new CancellationTokenSource();
         _cts = cts;
         CancellationToken ct = cts.Token;
@@ -56,6 +59,21 @@ public sealed class ServerConnection
             return;
         Send("BYE");
         cts.CancelAfter(300);          // nechá odejít BYE
+    }
+
+    /// <summary>
+    /// Okamžitě ukončí aktuální spojení kvůli porušení protokolu serverem. Znovu se nepřipojuje:
+    /// stav přejde do Lost s textem důvodu (volá se z UI vlákna).
+    /// </summary>
+    public void Abort(string reason)
+    {
+        lock (_lock)
+        {
+            if (_sessionCts == null)
+                return;
+            _abortReason = reason;
+            _sessionCts.Cancel();
+        }
     }
 
     /// <summary>Zařadí zprávu k odeslání. Vrací false, pokud není aktivní spojení.</summary>
@@ -143,6 +161,8 @@ public sealed class ServerConnection
         using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         CancellationToken st = sessionCts.Token;
         var s = new Session { LastRx = Environment.TickCount64, LastTx = Environment.TickCount64 };
+        _abortReason = null;
+        lock (_lock) { _sessionCts = sessionCts; }
 
         outbox.Writer.TryWrite(Encoding.ASCII.GetBytes(Protocol.Build("HELLO", nick) + "\n"));
 
@@ -183,6 +203,7 @@ public sealed class ServerConnection
         });
 
         string? error = null;
+        string? protocolError = null;      // server porušil protokol: spojení ukončíme a znovu se nepřipojujeme
         bool retryable = false;
         try
         {
@@ -190,11 +211,19 @@ public sealed class ServerConnection
             var line = new byte[Protocol.MaxLine];
             int len = 0, invalid = 0;
             bool stop = false;
+            bool lastWasErr = false;          // poslední zpráva byla ERR: zavření spojení pak znamená vyhození
             while (!stop)
             {
                 int n = await stream.ReadAsync(buf, 0, buf.Length, st);
                 if (n == 0)
+                {
+                    if (lastWasErr && s.GotHello)
+                    {
+                        ClientLog.Warn("server zavřel spojení hned po ERR, odpojuji");
+                        protocolError = Txt.ServerKicked;
+                    }
                     break;                                   // server zavřel spojení
+                }
                 Interlocked.Exchange(ref s.LastRx, Environment.TickCount64);
 
                 for (int i = 0; i < n && !stop; i++)
@@ -203,7 +232,12 @@ public sealed class ServerConnection
                     if (b != (byte)'\n')
                     {
                         if (len >= Protocol.MaxLine)
-                            throw new IOException("příliš dlouhý řádek od serveru");
+                        {
+                            ClientLog.Warn("server poslal příliš dlouhý řádek, odpojuji");
+                            protocolError = Txt.ServerGarbage;
+                            stop = true;
+                            break;
+                        }
                         line[len++] = b;
                         continue;
                     }
@@ -213,8 +247,13 @@ public sealed class ServerConnection
                     Message? msg = Protocol.Parse(text);
                     if (msg == null)
                     {
+                        ClientLog.Warn($"nevalidní řádek od serveru, počítadlo {invalid + 1}/3");
                         if (++invalid >= 3)
-                            throw new IOException("server posílá nevalidní data");
+                        {
+                            protocolError = Txt.ServerGarbage;
+                            stop = true;
+                            break;
+                        }
                         continue;
                     }
 
@@ -233,9 +272,25 @@ public sealed class ServerConnection
                         }
                         else
                         {
-                            continue;                         // před HELLO_OK nic jiného neočekáváme
+                            // před HELLO_OK server nesmí poslat nic jiného než ERR
+                            if (++invalid >= 3)
+                            {
+                                protocolError = Txt.ServerGarbage;
+                                stop = true;
+                                break;
+                            }
+                            continue;
                         }
                     }
+                    if (msg.Cmd == "ERR" && msg.Args.Length >= 2 && msg.Args[1] == "TOO_MANY_ERRORS")
+                    {
+                        // server nás odpojuje: nemá smysl se znovu připojovat
+                        ClientLog.Warn("server hlásí TOO_MANY_ERRORS, odpojuji");
+                        protocolError = Txt.ServerKicked;
+                        stop = true;
+                        break;
+                    }
+                    lastWasErr = msg.Cmd == "ERR";
                     MessageReceived?.Invoke(msg);
                 }
             }
@@ -244,11 +299,18 @@ public sealed class ServerConnection
         finally
         {
             sessionCts.Cancel();
-            lock (_lock) { if (ReferenceEquals(_outbox, outbox)) _outbox = null; }
+            lock (_lock)
+            {
+                if (ReferenceEquals(_outbox, outbox)) _outbox = null;
+                if (ReferenceEquals(_sessionCts, sessionCts)) _sessionCts = null;
+            }
             outbox.Writer.TryComplete();
             try { tcp.Close(); } catch (Exception) { }
             await Task.WhenAll(writer, watchdog);
         }
+        string? fatal = protocolError ?? _abortReason;
+        if (fatal != null)
+            return new SessionResult(fatal, false);
         return new SessionResult(error, retryable);
     }
 

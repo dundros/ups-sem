@@ -28,6 +28,8 @@ public static class Txt
     // ------------------------------------------------------------ spojení se serverem
     public static string Connecting(string host, int port) => $"Připojuji se k {host}:{port} ...";
     public static string ConnectFailed(string host, int port) => $"Nepodařilo se připojit k serveru {host}:{port}.";
+    public const string ServerKicked = "Server tě odpojil kvůli příliš mnoha neplatným zprávám.";
+    public const string ServerGarbage = "Server posílá neplatná data, spojení bylo ukončeno.";
     public const string LongOutage = "Server je dlouhodobě nedostupný, spojení bylo ukončeno.";
     public const string Disconnected = "Odpojeno.";
     public const string ConnectionRestored = "Spojení obnoveno.";

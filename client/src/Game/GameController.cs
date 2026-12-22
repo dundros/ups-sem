@@ -27,6 +27,8 @@ public sealed class GameController
     private readonly Action<Action> _post;
     private readonly Random _rnd = new();
     private bool _createPending;
+    private int _badMsgs;         // nevalidní zprávy od serveru (po MaxBadMsgs se spojení ukončí)
+    private const int MaxBadMsgs = 3;
     private bool _detached;      // true po ručním odpojení: události ze starého spojení se ignorují
 
     /// <summary>Vyvoláno vždy na UI vlákně při jakékoliv změně stavu.</summary>
@@ -135,6 +137,7 @@ public sealed class GameController
 
         ClientLog.Info($"připojuji se k {host}:{port} jako {nick}");
         _detached = false;
+        _badMsgs = 0;
         Nick = nick;
         ResetRoom();
         Rooms.Clear();
@@ -346,6 +349,11 @@ public sealed class GameController
         {
             ClientLog.Error($"chyba při zpracování zprávy {m.Cmd}: {ex.Message}");
             Say(NoticeKind.Error, Txt.BadServerMessage(ex.Message));     // klient nesmí spadnout
+            if (++_badMsgs >= MaxBadMsgs)
+            {
+                ClientLog.Warn($"server poslal {_badMsgs} nevalidních zpráv, odpojuji");
+                _conn.Abort(Txt.ServerGarbage);
+            }
         }
         Raise();
     }
@@ -379,8 +387,10 @@ public sealed class GameController
                 for (int i = 1; i < m.Args.Length; i++)
                 {
                     string[] p = m.Args[i].Split(':');
-                    if (p.Length == 3 && Num(p[0], out int id) && Num(p[1], out int pl) && p[2].Length == 1)
-                        Rooms.Add(new RoomInfo(id, pl, p[2][0]));
+                    if (p.Length != 3 || !Num(p[0], out int id) || !Num(p[1], out int pl) || p[2].Length != 1
+                        || id < 1 || pl < 0 || pl > 2)
+                        throw new InvalidDataException("chybný záznam místnosti");
+                    Rooms.Add(new RoomInfo(id, pl, p[2][0]));
                 }
                 if (_createPending)
                 {
@@ -522,13 +532,16 @@ public sealed class GameController
             case "PONG":
             case "BYE_OK":
                 break;
+
+            default:
+                throw new InvalidDataException("neznámý příkaz " + m.Cmd);
         }
     }
 
     private static void CopyBoard(char[] dst, string src)
     {
         if (src.Length != dst.Length)
-            return;
+            throw new InvalidDataException("chybná délka desky");
         for (int i = 0; i < dst.Length; i++)
         {
             char c = src[i];
@@ -554,10 +567,8 @@ public sealed class GameController
     /// <summary>Zapíše výsledek výstřelu (RESULT/SHOT: x y MISS|HIT|SUNK [sx sy d len]) na desku.</summary>
     private static void ApplyShot(char[] cells, Message m)
     {
-        if (!Num(Arg(m, 0), out int x) || !Num(Arg(m, 1), out int y))
-            return;
-        if (x < 0 || x >= N || y < 0 || y >= N)
-            return;
+        if (!Num(Arg(m, 0), out int x) || !Num(Arg(m, 1), out int y) || x < 0 || x >= N || y < 0 || y >= N)
+            throw new InvalidDataException("chybné souřadnice výstřelu");
         string res = Arg(m, 2);
         if (res == "MISS")
         {
